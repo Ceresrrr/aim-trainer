@@ -1,0 +1,944 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aim Trainer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  body {
+    background: #070a11;
+    display: flex; justify-content: center; align-items: center;
+    min-height: 100vh; font-family: 'Segoe UI', sans-serif;
+    overflow: hidden;
+  }
+
+  .game-container {
+    position: relative;
+    width: 800px; height: 600px;
+    background: #101622;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #2d3d5b;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.55);
+  }
+  .game-container.playing { cursor: none; }
+
+  .grid {
+    position: absolute; inset: 0;
+    background: #101622;
+    pointer-events: none;
+  }
+  .grid::before,
+  .grid::after { display: none; }
+
+  .crosshair {
+    position: absolute; z-index: 20;
+    width: 34px; height: 34px;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: none;
+  }
+  .crosshair .ring { display: none; }
+  .crosshair .dot { position: absolute; top: 50%; left: 50%; width: 3px; height: 3px; background: #e8f6ef; transform: translate(-50%,-50%); border-radius: 50%; box-shadow: 0 0 5px rgba(255,255,255,0.55); }
+  .crosshair .line { position: absolute; background: #d9fff0; box-shadow: 0 0 5px rgba(0,255,160,0.45); }
+  .crosshair .line-t { top: 1px; left: 50%; width: 2px; height: 10px; transform: translateX(-50%); }
+  .crosshair .line-b { bottom: 1px; left: 50%; width: 2px; height: 10px; transform: translateX(-50%); }
+  .crosshair .line-l { top: 50%; left: 1px; height: 2px; width: 10px; transform: translateY(-50%); }
+  .crosshair .line-r { top: 50%; right: 1px; height: 2px; width: 10px; transform: translateY(-50%); }
+
+  .target {
+    position: absolute; z-index: 10;
+    width: 58px; height: 58px;
+    pointer-events: none;
+    transform-origin: 50% 50%;
+    filter: none;
+  }
+  .target .aim-orb {
+    position: absolute; inset: 0;
+    border-radius: 50%;
+    background: #24d7f2;
+    border: 3px solid #d7fbff;
+    box-shadow: none;
+  }
+  .target .aim-orb::before,
+  .target .aim-orb::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px;
+    transform: translate(-50%,-50%);
+    border-radius: 50%; background: #ffffff;
+    box-shadow: none;
+  }
+  .target.appear { animation: targetAppear 0.12s ease-out; }
+  @keyframes targetAppear { 0% { opacity: 0; transform: scale(0.72); } 100% { opacity: 1; transform: scale(1); } }
+  .target.hit { animation: targetBurst 0.16s ease forwards; }
+  @keyframes targetBurst { 0% { opacity: 1; } 100% { opacity: 0; transform: scale(1.18); } }
+
+  .hit-effect { position: absolute; z-index: 11; border-radius: 50%; pointer-events: none; border: 2px solid #d7fbff; box-shadow: none; animation: hitRing 0.18s ease forwards; }
+  @keyframes hitRing { 0% { width: 0; height: 0; opacity: 1; } 100% { width: 120px; height: 120px; opacity: 0; } }
+  .spark { display: none; }
+
+  /* Reflex test */
+  .reflex-pad { position: absolute; inset: 0; z-index: 5; background: #1a1a2e; transition: background 0.05s; }
+  .reflex-pad.ready { background: #cc3333; }
+  .reflex-pad.too-early { background: #ff4444; animation: reflexShake 0.15s ease; }
+  @keyframes reflexShake { 0%,100% { transform: translate(0); } 25% { transform: translate(-6px,3px); } 50% { transform: translate(6px,-3px); } 75% { transform: translate(-3px,6px); } }
+  .reflex-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #556688; font-size: 28px; font-weight: bold; text-shadow: 0 0 20px rgba(0,0,0,0.5); text-align: center; pointer-events: none; transition: color 0.1s; }
+  .reflex-pad.ready .reflex-label { color: #fff; }
+  .reflex-label .sub { font-size: 16px; font-weight: normal; margin-top: 8px; opacity: 0.6; }
+
+  .reflex-result { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 15; text-align: center; pointer-events: none; }
+  .reflex-result .ms { font-size: 80px; font-weight: bold; color: #00ff88; text-shadow: 0 0 40px rgba(0,255,136,0.3); }
+  .reflex-result .label { font-size: 18px; color: #6688aa; margin-top: 4px; }
+  .reflex-result .grade { font-size: 26px; margin-top: 6px; }
+  @keyframes reflexPop { 0% { transform: translate(-50%,-50%) scale(1.8); opacity: 0; } 100% { transform: translate(-50%,-50%) scale(1); opacity: 1; } }
+  .reflex-result.pop .ms { animation: reflexPop 0.25s ease; }
+
+  /* HUD */
+  .hud { position: absolute; top: 0; left: 0; right: 0; z-index: 30; display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 20px; pointer-events: none; background: linear-gradient(180deg, rgba(4,7,13,0.72), rgba(4,7,13,0)); }
+  .hud-item { color: #91a7c7; font-size: 11px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,0.8); letter-spacing: 0.04em; }
+  .hud-item .val { display: block; font-size: 27px; line-height: 1.05; font-weight: bold; color: #19f58d; text-shadow: none; }
+  .hud-right { display: flex; gap: 24px; }
+
+  .center-msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 25; text-align: center; pointer-events: none; }
+  .center-msg .big { font-size: 48px; font-weight: bold; text-shadow: 0 0 30px rgba(0,255,136,0.4); }
+  .center-msg .sub { font-size: 18px; color: #88aacc; margin-top: 8px; text-shadow: 0 0 10px rgba(0,0,0,0.5); }
+
+  .reaction-time { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 31; pointer-events: none; text-align: center; }
+  .reaction-time .ms-display { font-size: 22px; font-weight: bold; color: #00ff88; text-shadow: 0 0 18px rgba(0,255,136,0.32); }
+  .reaction-time .ms-display.pop { animation: msPop 0.24s ease; }
+  @keyframes msPop { 0% { transform: scale(1.45); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+  .countdown-overlay { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); transition: opacity 0.3s; }
+  .countdown-overlay.hidden { opacity: 0; pointer-events: none; }
+  .countdown-num { font-size: 120px; font-weight: bold; color: #ffd700; text-shadow: 0 0 60px rgba(255,215,0,0.4); animation: countBoom 0.6s ease; }
+  @keyframes countBoom { 0% { transform:scale(2.5); opacity:0; } 50% { transform:scale(1.1); opacity:1; } 100% { transform:scale(1); opacity:0.8; } }
+  .countdown-label { font-size: 22px; color: #88aacc; margin-top: 5px; }
+
+  .overlay { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(6,9,17,0.92); backdrop-filter: blur(5px); transition: opacity 0.4s ease; padding: 26px; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .overlay h1 { font-size: 34px; color: #19f58d; text-shadow: none; margin-bottom: 4px; }
+  .overlay h2 { font-size: 16px; color: #9eb2d1; margin-bottom: 12px; font-weight: normal; }
+
+  .mode-grid { display: flex; gap: 10px; margin: 8px 0; flex-wrap: wrap; justify-content: center; max-width: 660px; }
+  .mode-card { background: #141c2b; border: 1px solid #31415f; border-radius: 8px; padding: 12px 16px; cursor: pointer; text-align: center; min-width: 168px; transition: background 0.15s, border-color 0.15s, transform 0.15s; }
+  .mode-card:hover { border-color: #69f0bb; background: #172234; transform: translateY(-1px); }
+  .mode-card.active { border-color: #19f58d; background: #11283a; box-shadow: inset 0 0 0 1px rgba(25,245,141,0.2); }
+  .mode-card .icon { font-size: 28px; display: block; margin-bottom: 3px; }
+  .mode-card .name { font-size: 16px; font-weight: bold; color: #ddeeff; }
+  .mode-card .desc { font-size: 12px; color: #7e95b8; margin-top: 3px; }
+
+  .settings { display: flex; gap: 15px; align-items: center; margin: 10px 0; color: #9eb2d1; font-size: 13px; flex-wrap: wrap; justify-content: center; }
+  .settings label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .settings select { background: #121a29; color: #ddeeff; border: 1px solid #31415f; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+  .settings input[type="range"] { accent-color: #19f58d; width: 100px; }
+  .settings input[type="checkbox"] { accent-color: #19f58d; width: 16px; height: 16px; }
+
+  .btn { background: #0aaa63; border: 1px solid #1ce58d; color: #fff; font-size: 18px; padding: 10px 40px; border-radius: 8px; cursor: pointer; margin-top: 10px; transition: all 0.16s; font-family: inherit; box-shadow: none; }
+  .btn:hover { transform: translateY(-1px); background: #0fc575; }
+  .btn:active { transform: scale(0.95); }
+  .btn.secondary { background: #182337; border-color: #3a4e71; box-shadow: none; }
+  .btn.secondary:hover { background: #202e45; box-shadow: none; }
+  .btn.small { font-size: 12px; padding: 4px 9px; margin: 0; border-radius: 6px; }
+
+  .stats-grid { display: flex; gap: 10px; margin: 14px 0; justify-content: center; flex-wrap: wrap; max-width: 680px; }
+  .stat-card { background: #141c2b; border: 1px solid #31415f; border-radius: 8px; padding: 11px 18px; min-width: 96px; text-align: center; }
+  .stat-card .stat-val { font-size: 30px; line-height: 1.05; font-weight: bold; color: #19f58d; text-shadow: none; }
+  .stat-card .stat-lbl { font-size: 12px; color: #7e95b8; margin-top: 3px; }
+
+  .combo-text { position: absolute; top: 20%; left: 50%; transform: translateX(-50%); z-index: 20; pointer-events: none; font-size: 36px; font-weight: bold; color: #ff8800; text-shadow: 0 0 30px rgba(255,136,0,0.4); animation: comboAnim 0.8s ease forwards; }
+  @keyframes comboAnim { 0% { transform:translateX(-50%) scale(0.5); opacity:0; } 30% { transform:translateX(-50%) scale(1.2); opacity:1; } 100% { transform:translateX(-50%) scale(1); opacity:0.8; } }
+  .miss-flash { position: absolute; inset: 0; z-index: 8; background: rgba(255,0,0,0.08); pointer-events: none; transition: opacity 0.15s; opacity: 0; }
+  .miss-flash.active { opacity: 1; }
+  .progress-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; z-index: 20; background: rgba(255,255,255,0.05); }
+  .progress-bar .fill { height: 100%; background: linear-gradient(90deg, #00ff88, #00cc66); transition: width 0.3s; width: 100%; }
+  .mode-badge { display: none; }
+  .footer-text { font-size: 12px; color: #335577; margin-top: 10px; }
+  .history-panel { width: min(680px, 92%); background: #0f1726; border: 1px solid #283852; border-radius: 8px; margin: 8px 0 4px; overflow: hidden; }
+  .history-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; color: #d8e6ff; border-bottom: 1px solid #25344d; }
+  .history-head .title { font-size: 13px; font-weight: 700; }
+  .history-summary { font-size: 12px; color: #7e95b8; margin-left: 8px; }
+  .history-list { max-height: 148px; overflow: hidden; }
+  .history-row { display: grid; grid-template-columns: 90px 1fr 62px 64px 72px 58px; gap: 8px; align-items: center; padding: 7px 10px; border-top: 1px solid rgba(255,255,255,0.035); color: #cfe0fb; font-size: 12px; }
+  .history-row:first-child { border-top: none; }
+  .history-row .mode { color: #19f58d; font-weight: 700; }
+  .history-row .muted { color: #7e95b8; }
+  .history-empty { color: #7e95b8; font-size: 12px; padding: 16px 10px; text-align: center; }
+  .result-actions { display: flex; gap: 10px; }
+
+  @media (max-width: 850px) {
+    .game-container { width: 100vw; height: 100vw; max-height: 85vh; border-radius: 0; }
+    .hud-item .val { font-size: 20px; }
+    .overlay h1 { font-size: 28px; }
+    .mode-card { min-width: 130px; padding: 12px 16px; }
+    .stats-grid { gap: 12px; }
+    .crosshair { transform: translate(-50%,-50%) scale(0.7); }
+    .history-row { grid-template-columns: 78px 1fr 54px 54px; }
+    .history-row .hide-mobile { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="game-container" id="game">
+  <div class="grid"></div>
+  <div class="mode-badge" id="modeBadge">GRIDSHOT</div>
+  <div class="miss-flash" id="missFlash"></div>
+  <div class="progress-bar"><div class="fill" id="progressFill"></div></div>
+
+  <!-- Reflex test -->
+  <div class="reflex-pad" id="reflexPad" style="display:none;">
+    <div class="reflex-label" id="reflexLabel">
+      <div>Wait for red...</div>
+      <div class="sub">Click as soon as it turns red.</div>
+    </div>
+  </div>
+
+  <!-- Crosshair -->
+  <div class="crosshair" id="crosshair">
+    <div class="line line-t"></div><div class="line line-b"></div>
+    <div class="line line-l"></div><div class="line line-r"></div>
+    <div class="ring"></div><div class="dot"></div>
+  </div>
+
+  <!-- Reflex result -->
+  <div class="reflex-result" id="reflexResult" style="display:none;">
+    <div class="ms" id="reflexMs">0</div>
+    <div class="label">milliseconds</div>
+    <div class="grade" id="reflexGrade"></div>
+  </div>
+
+  <!-- Center message -->
+  <div class="center-msg" id="centerMsg" style="display:none;">
+    <div class="big" id="msgBig"></div>
+    <div class="sub" id="msgSub"></div>
+  </div>
+
+  <!-- Split time popup -->
+  <div class="reaction-time" id="reactionTimeDisplay" style="display:none;">
+    <div class="ms-display" id="reactionMs">0ms</div>
+  </div>
+
+  <!-- Standard HUD -->
+  <div class="hud" id="hudStandard">
+    <div class="hud-item">
+      Hits <span class="val" id="hitDisplay">0</span>
+    </div>
+    <div class="hud-right">
+      <div class="hud-item">
+        Score <span class="val" id="scoreDisplay">0</span>
+      </div>
+      <div class="hud-item">
+        Combo <span class="val" id="comboDisplay">0</span>
+      </div>
+      <div class="hud-item">
+        Best <span class="val" id="bestDisplay">-</span>
+      </div>
+      <div class="hud-item">
+        Avg <span class="val" id="avgDisplay">-</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reflex HUD -->
+  <div class="hud" id="hudReflex" style="display:none;">
+    <div class="hud-item">
+      Tests <span class="val" id="reflexCountDisplay">0</span>
+    </div>
+    <div class="hud-right">
+      <div class="hud-item">
+        Fastest <span class="val" id="fastestDisplay">-</span>
+      </div>
+      <div class="hud-item">
+        Avg <span class="val" id="averageDisplay">-</span>
+      </div>
+      <div class="hud-item">
+        Last <span class="val" id="lastDisplay">-</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start screen -->
+  <div class="overlay" id="startOverlay">
+    <h1>Aim Trainer</h1>
+    <h2>Fixed center crosshair. Move view like CS2 / VALORANT.</h2>
+
+    <div class="mode-grid">
+      <div class="mode-card active" data-mode="standard" onclick="selectMode('standard')">
+        <span class="icon">🎯</span>
+        <span class="name">Gridshot</span>
+        <span class="desc">Three targets, tight respawns, fast switching.</span>
+      </div>
+      <div class="mode-card" data-mode="single" onclick="selectMode('single')">
+        <span class="icon">●</span>
+        <span class="name">Single Shot</span>
+        <span class="desc">One target at a time, pure flick practice.</span>
+      </div>
+      <div class="mode-card" data-mode="rush" onclick="selectMode('rush')">
+        <span class="icon">🔥</span>
+        <span class="name">Multishot</span>
+        <span class="desc">More targets in a compact visible area.</span>
+      </div>
+      <div class="mode-card" data-mode="reflex" onclick="selectMode('reflex')">
+        <span class="icon">⏱</span>
+        <span class="name">Reflex Check</span>
+        <span class="desc">Click when the screen turns red.</span>
+      </div>
+    </div>
+
+    <div class="settings">
+      <label>Duration <select id="duration">
+        <option value="15">15s</option>
+        <option value="30" selected>30s</option>
+        <option value="60">60s</option>
+        <option value="120">120s</option>
+      </select></label>
+      <label>
+        <input type="checkbox" id="soundToggle" checked> Sound
+      </label>
+      <label>Difficulty <select id="difficulty">
+        <option value="easy">Easy</option>
+        <option value="medium" selected>Normal</option>
+        <option value="hard">Hard</option>
+      </select></label>
+      <label>Sensitivity <span id="sensLabel">1.0x</span>
+        <input type="range" id="sensitivity" min="0.2" max="3.0" step="0.1" value="1.0" oninput="updateSensLabel()">
+      </label>
+      <label>Target Size <span id="targetSizeLabel">1.0x</span>
+        <input type="range" id="targetSize" min="0.5" max="1.6" step="0.1" value="1.0" oninput="updateTargetSizeLabel()">
+      </label>
+    </div>
+
+    <div class="history-panel">
+      <div class="history-head">
+        <div><span class="title">Best Scores</span><span class="history-summary" id="historySummary">No records</span></div>
+        <button class="btn secondary small" onclick="clearHistory()">Clear Current</button>
+      </div>
+      <div class="history-list" id="historyList">
+        <div class="history-empty">Best scores are saved separately for each mode.</div>
+      </div>
+    </div>
+
+    <button class="btn" onclick="startGame()">Start Training</button>
+    <div class="footer-text">Press R to restart · Space to pause</div>
+  </div>
+
+  <!-- Results -->
+  <div class="overlay hidden" id="resultOverlay">
+    <h1 id="resultTitle">Training Complete</h1>
+    <div class="stats-grid" id="statsGrid"></div>
+    <div class="history-panel">
+      <div class="history-head">
+        <div><span class="title">Best Scores</span><span class="history-summary" id="resultHistorySummary">Saved</span></div>
+      </div>
+      <div class="history-list" id="resultHistoryList"></div>
+    </div>
+    <div class="result-actions">
+      <button class="btn" onclick="startGame()">Play Again</button>
+      <button class="btn secondary" onclick="backToMenu()">Back to Menu</button>
+    </div>
+  </div>
+
+  <!-- Countdown -->
+  <div class="countdown-overlay hidden" id="countdownOverlay">
+    <div class="countdown-num" id="countdownNum">3</div>
+    <div class="countdown-label">Ready</div>
+  </div>
+</div>
+
+<script>
+// ==================== State ====================
+let mode = 'standard';
+let difficulty = 'medium';
+let running = false;
+let paused = false;
+let score = 0;
+let hits = 0;
+let misses = 0;
+let combo = 0;
+let maxCombo = 0;
+let reactionTimes = [];
+let targetsHit = 0;
+let totalTargets = 0;
+let gameDuration = 30000;
+let timeLeft = 0;
+let timerInterval = null;
+let spawnTimeout = null;
+let gameStartTime = 0;
+let lastHitTime = 0;
+let spiderNeedsCenter = true;
+
+// Reflex test state
+let reflexTimes = [];
+let reflexStage = 'idle';
+let reflexCount = 0;
+let reflexBatch = 10;
+let reflexReadyTime = 0;
+let reflexTimeout = null;
+let targetSizeMultiplier = 1;
+
+const MODE_CONFIG = {
+  standard: { badge:'GRIDSHOT', targetSize:0.72, spawnInterval:[90,150], maxTargets:3, scorePerHit:100 },
+  single: { badge:'SINGLE SHOT', targetSize:0.72, spawnInterval:[120,180], maxTargets:1, scorePerHit:120 },
+  rush: { badge:'MULTISHOT', targetSize:0.62, spawnInterval:[160,280], maxTargets:8, scorePerHit:80 },
+  reflex: { badge:'REFLEX CHECK', targetSize:0, spawnInterval:[0,0], maxTargets:0, scorePerHit:0 },
+};
+const MODE_LABELS = { standard:'Gridshot', single:'Single Shot', rush:'Multishot', reflex:'Reflex Check' };
+const HISTORY_KEY = 'aimTrainerHistory.v1';
+
+// DOM
+const game = document.getElementById('game');
+const crosshair = document.getElementById('crosshair');
+const hitDisplay = document.getElementById('hitDisplay');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const comboDisplay = document.getElementById('comboDisplay');
+const bestDisplay = document.getElementById('bestDisplay');
+const avgDisplay = document.getElementById('avgDisplay');
+const progressFill = document.getElementById('progressFill');
+const missFlash = document.getElementById('missFlash');
+const startOverlay = document.getElementById('startOverlay');
+const resultOverlay = document.getElementById('resultOverlay');
+const countdownOverlay = document.getElementById('countdownOverlay');
+const countdownNum = document.getElementById('countdownNum');
+const modeBadge = document.getElementById('modeBadge');
+const centerMsg = document.getElementById('centerMsg');
+const msgBig = document.getElementById('msgBig');
+const msgSub = document.getElementById('msgSub');
+const reactionTimeDisplay = document.getElementById('reactionTimeDisplay');
+const reactionMs = document.getElementById('reactionMs');
+const hudStandard = document.getElementById('hudStandard');
+const hudReflex = document.getElementById('hudReflex');
+const reflexPad = document.getElementById('reflexPad');
+const reflexLabel = document.getElementById('reflexLabel');
+const reflexResult = document.getElementById('reflexResult');
+const reflexMs = document.getElementById('reflexMs');
+const reflexGrade = document.getElementById('reflexGrade');
+const reflexCountDisplay = document.getElementById('reflexCountDisplay');
+const fastestDisplay = document.getElementById('fastestDisplay');
+const averageDisplay = document.getElementById('averageDisplay');
+const lastDisplay = document.getElementById('lastDisplay');
+const historyList = document.getElementById('historyList');
+const historySummary = document.getElementById('historySummary');
+const resultHistoryList = document.getElementById('resultHistoryList');
+const resultHistorySummary = document.getElementById('resultHistorySummary');
+
+let soundEnabled = true;
+
+function getBestRecord() {
+  try {
+    const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||'null');
+    if(Array.isArray(raw)) {
+      return raw.reduce((acc,item)=>{
+        const key=item.mode||'standard';
+        if(!acc[key] || compareRecords(item,acc[key])<0) acc[key]=item;
+        return acc;
+      },{});
+    }
+    if(raw && !raw.standard && raw.mode) return { [raw.mode]: raw };
+    return raw || {};
+  } catch(e) { return null; }
+}
+function getModeBest(m=mode) {
+  const records=getBestRecord()||{};
+  return records[m]||null;
+}
+function setBestRecords(records) {
+  try { records && Object.keys(records).length ? localStorage.setItem(HISTORY_KEY, JSON.stringify(records)) : localStorage.removeItem(HISTORY_KEY); }
+  catch(e) {}
+}
+function formatMs(v) { return v===null||v===undefined ? '-' : Math.round(v)+'ms'; }
+function formatDate(ts) {
+  const d=new Date(ts);
+  return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+function compareRecords(a,b) {
+  if((b.score||0)!==(a.score||0)) return (b.score||0)-(a.score||0);
+  if((b.acc||0)!==(a.acc||0)) return (b.acc||0)-(a.acc||0);
+  const ab=a.best??Infinity, bb=b.best??Infinity;
+  if(ab!==bb) return ab-bb;
+  const aa=a.avg??Infinity, ba=b.avg??Infinity;
+  return aa-ba;
+}
+function recordHistory(record) {
+  const next={...record, ts:Date.now()};
+  const records=getBestRecord()||{};
+  const key=next.mode||mode;
+  if(!records[key] || compareRecords(next,records[key])<0) {
+    records[key]=next;
+    setBestRecords(records);
+  }
+  renderHistory();
+}
+function renderHistory() {
+  const records=getBestRecord()||{};
+  const order=['standard','single','rush','reflex'];
+  const items=order.map(key=>records[key]).filter(Boolean);
+  const current=getModeBest(mode);
+  const summary=items.length
+    ? `${items.length} saved · current ${current ? current.score : '-'}`
+    : 'No records';
+  const html=items.length ? items.map(item=>`
+    <div class="history-row">
+      <span class="mode">${item.modeLabel}</span>
+      <span>${item.score} pts</span>
+      <span>${item.acc}%</span>
+      <span class="hide-mobile">${formatMs(item.best)}</span>
+      <span class="hide-mobile">${formatMs(item.avg)}</span>
+      <span class="muted">${formatDate(item.ts)}</span>
+    </div>`).join('') : '<div class="history-empty">Best scores are saved separately for each mode.</div>';
+  historySummary.textContent=summary;
+  historyList.innerHTML=html;
+  if(resultHistorySummary) resultHistorySummary.textContent=summary;
+  if(resultHistoryList) resultHistoryList.innerHTML=html;
+}
+function clearHistory() {
+  const records=getBestRecord()||{};
+  delete records[mode];
+  setBestRecords(records);
+  renderHistory();
+}
+
+// ==================== Sound ====================
+let audioCtx = null;
+function getCtx() { if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function playSound(type) {
+  if(!soundEnabled) return;
+  try {
+    const ctx=getCtx(), osc=ctx.createOscillator(), gain=ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    switch(type) {
+      case 'hit': osc.type='sine'; osc.frequency.setValueAtTime(880,ctx.currentTime); osc.frequency.exponentialRampToValueAtTime(1320,ctx.currentTime+0.05); gain.gain.setValueAtTime(0.12,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.08); osc.start(); osc.stop(ctx.currentTime+0.08); break;
+      case 'miss': osc.type='sawtooth'; osc.frequency.setValueAtTime(200,ctx.currentTime); osc.frequency.exponentialRampToValueAtTime(80,ctx.currentTime+0.1); gain.gain.setValueAtTime(0.06,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.1); osc.start(); osc.stop(ctx.currentTime+0.1); break;
+      case 'perfect': osc.type='sine'; osc.frequency.setValueAtTime(523,ctx.currentTime); osc.frequency.setValueAtTime(659,ctx.currentTime+0.06); osc.frequency.setValueAtTime(784,ctx.currentTime+0.12); osc.frequency.setValueAtTime(1047,ctx.currentTime+0.18); gain.gain.setValueAtTime(0.1,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.3); osc.start(); osc.stop(ctx.currentTime+0.3); break;
+      case 'combo': osc.type='sine'; osc.frequency.setValueAtTime(660,ctx.currentTime); osc.frequency.setValueAtTime(880,ctx.currentTime+0.08); gain.gain.setValueAtTime(0.1,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.2); osc.start(); osc.stop(ctx.currentTime+0.2); break;
+      case 'end': osc.type='sine'; osc.frequency.setValueAtTime(523,ctx.currentTime); osc.frequency.exponentialRampToValueAtTime(130,ctx.currentTime+0.4); gain.gain.setValueAtTime(0.15,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.4); osc.start(); osc.stop(ctx.currentTime+0.4); break;
+      case 'start': osc.type='sine'; osc.frequency.setValueAtTime(440,ctx.currentTime); osc.frequency.setValueAtTime(554,ctx.currentTime+0.1); osc.frequency.setValueAtTime(659,ctx.currentTime+0.2); gain.gain.setValueAtTime(0.12,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01,ctx.currentTime+0.3); osc.start(); osc.stop(ctx.currentTime+0.3); break;
+    }
+  } catch(e){}
+}
+
+// ==================== Aim ====================
+function updateSensLabel() {
+  document.getElementById('sensLabel').textContent = parseFloat(document.getElementById('sensitivity').value).toFixed(1) + 'x';
+}
+function updateTargetSizeLabel() {
+  document.getElementById('targetSizeLabel').textContent = parseFloat(document.getElementById('targetSize').value).toFixed(1) + 'x';
+}
+let aimX=0, aimY=0, lastMouseX=null, lastMouseY=null;
+function getSpawnZone() {
+  const r=game.getBoundingClientRect();
+  if(mode==='single') {
+    return {
+      left: -r.width*0.18,
+      right: r.width*0.18,
+      top: -r.height*0.15,
+      bottom: r.height*0.17
+    };
+  }
+  if(mode==='standard') {
+    return {
+      left: -r.width*0.2,
+      right: r.width*0.2,
+      top: -r.height*0.16,
+      bottom: r.height*0.18
+    };
+  }
+  if(mode==='rush') {
+    return {
+      left: -r.width*0.28,
+      right: r.width*0.28,
+      top: -r.height*0.22,
+      bottom: r.height*0.24
+    };
+  }
+  return {
+    left: -r.width*0.34,
+    right: r.width*0.34,
+    top: -r.height*0.27,
+    bottom: r.height*0.29
+  };
+}
+game.addEventListener('mousemove', e => {
+  if(!running||paused||mode==='reflex') return;
+  const sens=parseFloat(document.getElementById('sensitivity').value);
+  aimX+=e.movementX*sens*0.86;
+  aimY+=e.movementY*sens*0.86;
+  renderWorld();
+});
+game.addEventListener('mouseenter', ()=>{ crosshair.style.opacity='1'; });
+game.addEventListener('mouseleave', ()=>{ lastMouseX=null; lastMouseY=null; });
+function applySens() {
+  const r=game.getBoundingClientRect();
+  crosshair.style.left=(r.width/2)+'px';
+  crosshair.style.top=(r.height/2)+'px';
+}
+function requestAimLock() {
+  if(document.pointerLockElement!==game && game.requestPointerLock) game.requestPointerLock();
+}
+function renderWorld() {
+  const r=game.getBoundingClientRect(), cx=r.width/2, cy=r.height/2;
+  const grid=document.querySelector('.grid');
+  grid.style.transform='none';
+  document.querySelectorAll('.target').forEach(t=>{
+    const targetX=parseFloat(t.dataset.targetX), targetY=parseFloat(t.dataset.targetY);
+    const scale=parseFloat(t.dataset.scale||1);
+    const d=80*scale;
+    const screenX=cx+(targetX-aimX);
+    const screenY=cy+(targetY-aimY);
+    const x=screenX-d/2;
+    const y=screenY-d/2;
+    t.style.width=d+'px'; t.style.height=d+'px';
+    t.style.left=x+'px'; t.style.top=y+'px';
+    t.style.zIndex='14';
+    t.style.opacity=(x<-140||x>r.width+140||y<-220||y>r.height+80)?'0':'1';
+    t.dataset.screenX=screenX; t.dataset.screenY=screenY;
+    t.dataset.bodyX=screenX; t.dataset.bodyY=screenY;
+    t.dataset.headRadius=(d*0.2).toFixed(2);
+    t.dataset.bodyRadius=(d*0.52).toFixed(2);
+  });
+}
+
+function pruneOffscreenTargets() {
+  const r=game.getBoundingClientRect();
+  document.querySelectorAll('.target').forEach(t=>{
+    if(t.dataset.alive!=='1') return;
+    const x=parseFloat(t.dataset.screenX);
+    const y=parseFloat(t.dataset.screenY);
+    const radius=parseFloat(t.dataset.bodyRadius)||40;
+    if(x < -radius || x > r.width+radius || y < -radius || y > r.height+radius) t.remove();
+  });
+}
+function liveTargetCount() {
+  pruneOffscreenTargets();
+  return [...document.querySelectorAll('.target')].filter(t=>t.dataset.alive==='1').length;
+}
+function fillTargets() {
+  if(!running||paused||mode==='reflex') return;
+  const cfg=MODE_CONFIG[mode]||MODE_CONFIG.standard;
+  while(liveTargetCount()<cfg.maxTargets) spawnTarget();
+}
+
+// ==================== Flow ====================
+function selectMode(m) {
+  mode=m;
+  document.querySelectorAll('.mode-card').forEach(c=>c.classList.remove('active'));
+  document.querySelector(`[data-mode="${m}"]`).classList.add('active');
+  renderHistory();
+}
+
+function startGame() {
+  soundEnabled=document.getElementById('soundToggle').checked;
+  difficulty=document.getElementById('difficulty').value;
+  gameDuration=parseInt(document.getElementById('duration').value)*1000;
+  targetSizeMultiplier=parseFloat(document.getElementById('targetSize').value);
+  if(mode!=='reflex') requestAimLock();
+
+  running=true; paused=false; score=0; hits=0; misses=0; combo=0; maxCombo=0;
+  reactionTimes=[]; targetsHit=0; totalTargets=0; timeLeft=gameDuration; gameStartTime=0; lastHitTime=0; spiderNeedsCenter=true;
+  aimX=0; aimY=0; lastMouseX=null; lastMouseY=null; applySens(); renderWorld();
+
+  cleanupTargets();
+  startOverlay.classList.add('hidden');
+  resultOverlay.classList.add('hidden');
+  countdownOverlay.classList.remove('hidden');
+  modeBadge.textContent=(MODE_CONFIG[mode]||MODE_CONFIG.standard).badge;
+
+  // Hide both HUDs first.
+  hudReflex.style.display='none';
+  reflexPad.style.display='none';
+  reflexResult.style.display='none';
+  centerMsg.style.display='none';
+  reactionTimeDisplay.style.display='none';
+
+  // Show the HUD for the selected mode.
+  if (mode==='reflex') {
+    hudReflex.style.display='flex';
+    reflexCountDisplay.textContent='0/10';
+    fastestDisplay.textContent='-ms';
+    averageDisplay.textContent='-ms';
+    lastDisplay.textContent='-ms';
+  } else {
+    hudStandard.style.display='flex';
+    hitDisplay.textContent='0';
+    scoreDisplay.textContent='0';
+    comboDisplay.textContent='0';
+    bestDisplay.textContent='-';
+    avgDisplay.textContent='-';
+    progressFill.style.width='100%';
+  }
+
+  updateHUD();
+
+  let count=3; countdownNum.textContent=count;
+  const ci=setInterval(()=>{
+    count--;
+    if(count<=0){clearInterval(ci);countdownOverlay.classList.add('hidden');playSound('start');beginGame();}
+    else{countdownNum.textContent=count;playSound('hit');}
+  },700);
+}
+
+function beginGame() {
+  running=true; gameStartTime=performance.now(); game.classList.add('playing');
+  if (mode==='reflex') {
+    crosshair.style.display='none';
+    startReflexTest();
+  } else {
+    crosshair.style.display='block';
+    applySens();
+    fillTargets();
+    timerInterval=setInterval(()=>{
+      timeLeft-=50;
+      if(timeLeft<=0){endGame();return;}
+      updateHUD();
+      const cfg=MODE_CONFIG[mode];
+      if(liveTargetCount()<cfg.maxTargets) {
+        const sp=cfg.spawnInterval, adj=(sp[0]+Math.random()*(sp[1]-sp[0]))/({easy:0.7,medium:1,hard:1.2}[difficulty]||1);
+        if(!spawnTimeout) spawnTimeout= setTimeout(()=>{fillTargets(); spawnTimeout=null;},adj);
+      }
+    },50);
+  }
+}
+
+// ==================== Click ====================
+game.addEventListener('click', e => {
+  if(!running||paused) return;
+  if(mode==='reflex'){onReflexClick();return;}
+  onGameClick(e);
+});
+
+function onGameClick(e) {
+  requestAimLock();
+  const rect=game.getBoundingClientRect();
+  const mx=rect.width/2;
+  const my=rect.height/2;
+  const targets=document.querySelectorAll('.target');
+  let hit=false;
+  targets.forEach(t=>{
+    if(hit) return;
+    if(t.dataset.alive!=='1') return;
+    const headDist=Math.hypot(mx-parseFloat(t.dataset.screenX),my-parseFloat(t.dataset.screenY));
+    const bodyDist=Math.hypot(mx-parseFloat(t.dataset.bodyX),my-parseFloat(t.dataset.bodyY));
+    const headRadius=parseFloat(t.dataset.headRadius);
+    const bodyRadius=parseFloat(t.dataset.bodyRadius);
+    if(headDist<=headRadius) { hitTarget(t,headDist,headRadius,mx,my,true); hit=true; }
+    else if(bodyDist<=bodyRadius) { hitTarget(t,bodyDist,bodyRadius,mx,my,false); hit=true; }
+  });
+  if(!hit) { misses++;combo=0;playSound('miss');updateHUD();missFlash.classList.add('active');setTimeout(()=>missFlash.classList.remove('active'),100); }
+}
+
+// ==================== Reflex test ====================
+function startReflexTest() {
+  reflexTimes=[]; reflexCount=0; reflexStage='idle';
+  reflexPad.style.display='block'; reflexPad.className='reflex-pad';
+  reflexLabel.innerHTML='<div>Wait for red...</div><div class="sub">Click as soon as it turns red.</div>';
+  reflexResult.style.display='none'; centerMsg.style.display='none';
+  updateReflexHUD();
+  scheduleReflexRound();
+}
+
+function scheduleReflexRound() {
+  if(reflexCount>=reflexBatch){endReflexTest();return;}
+  reflexStage='waiting'; reflexPad.className='reflex-pad';
+  reflexLabel.innerHTML='<div>Wait for red...</div><div class="sub">Click as soon as it turns red.</div>';
+  const delay=1500+Math.random()*2500;
+  clearTimeout(reflexTimeout);
+  reflexTimeout=setTimeout(()=>{
+    if(!running||reflexCount>=reflexBatch) return;
+    reflexStage='ready'; reflexReadyTime=performance.now();
+    reflexPad.className='reflex-pad ready'; reflexLabel.innerHTML='<div>Click!</div>';
+    playSound('start');
+  },delay);
+}
+
+function onReflexClick() {
+  if(reflexStage==='ready') {
+    const ms=performance.now()-reflexReadyTime;
+    reflexTimes.push(ms); reflexCount++; reflexStage='result';
+    reflexPad.className='reflex-pad';
+    reflexResult.style.display='block';
+    reflexMs.textContent=Math.round(ms);
+    reflexMs.style.color=ms<180?'#00ff88':ms<250?'#ffd700':ms<350?'#ff8800':'#ff4444';
+    reflexGrade.textContent=getReflexGrade(ms);
+    reflexGrade.style.color=ms<180?'#00ff88':ms<250?'#ffd700':ms<350?'#ff8800':'#ff4444';
+    const rr=reflexResult; rr.classList.remove('pop'); void rr.offsetWidth; rr.classList.add('pop');
+    updateReflexHUD();
+    clearTimeout(reflexTimeout);
+    reflexTimeout=setTimeout(()=>{if(running){reflexResult.style.display='none';scheduleReflexRound();}},1200);
+  } else if(reflexStage==='waiting') {
+    reflexPad.className='reflex-pad too-early';
+    reflexLabel.innerHTML='<div>Too early!</div><div class="sub">Wait for red.</div>';
+    playSound('miss');
+    clearTimeout(reflexTimeout);
+    reflexTimeout=setTimeout(()=>{if(running)scheduleReflexRound();},1200);
+  }
+}
+
+function getReflexGrade(ms) {
+  if(ms<120) return 'S+';
+  if(ms<150) return 'S';
+  if(ms<180) return 'A+';
+  if(ms<220) return 'A';
+  if(ms<260) return 'B';
+  if(ms<320) return 'C';
+  if(ms<400) return 'D';
+  return 'Keep training';
+}
+
+function updateReflexHUD() {
+  reflexCountDisplay.textContent=reflexCount+'/'+reflexBatch;
+  if(reflexTimes.length>0){
+    fastestDisplay.textContent=Math.min(...reflexTimes).toFixed(0)+'ms';
+    averageDisplay.textContent=(reflexTimes.reduce((a,b)=>a+b,0)/reflexTimes.length).toFixed(0)+'ms';
+    lastDisplay.textContent=reflexTimes[reflexTimes.length-1].toFixed(0)+'ms';
+  }
+}
+
+function endReflexTest() {
+  running=false; reflexStage='done'; clearTimeout(reflexTimeout); game.classList.remove('playing');
+  playSound('end');
+  const avg=reflexTimes.length>0?Math.round(reflexTimes.reduce((a,b)=>a+b,0)/reflexTimes.length):0;
+  const best=reflexTimes.length>0?Math.round(Math.min(...reflexTimes)):0;
+  document.getElementById('statsGrid').innerHTML=`
+    <div class="stat-card"><div class="stat-val">${reflexTimes.length}</div><div class="stat-lbl">Valid Tests</div></div>
+    <div class="stat-card"><div class="stat-val">${avg}ms</div><div class="stat-lbl">Average</div></div>
+    <div class="stat-card"><div class="stat-val">${best}ms</div><div class="stat-lbl">Fastest</div></div>
+    <div class="stat-card"><div class="stat-val">${getReflexGrade(best)}</div><div class="stat-lbl">Best Grade</div></div>`;
+  document.getElementById('resultTitle').textContent='Reflex Results';
+  recordHistory({
+    mode,
+    modeLabel: MODE_LABELS[mode]||'Reflex Check',
+    score: Math.max(0, 10000-avg*20),
+    hits: reflexTimes.length,
+    acc: 100,
+    avg,
+    best,
+    combo: reflexTimes.length
+  });
+  resultOverlay.classList.remove('hidden');
+}
+
+// ==================== Targets ====================
+function spawnTarget() {
+  if(!running||paused) return;
+  const cfg=MODE_CONFIG[mode];
+  const el=document.createElement('div');
+  const zone=getSpawnZone();
+  const sizeMul=(cfg.targetSize||1)*targetSizeMultiplier*(difficulty==='easy'?1.08:difficulty==='medium'?1:0.92);
+  const scale=sizeMul;
+  const margin=44*scale;
+  let offsetX=zone.left+margin+Math.random()*Math.max(1,(zone.right-zone.left-margin*2));
+  let offsetY=zone.top+margin+Math.random()*Math.max(1,(zone.bottom-zone.top-margin*2));
+  if(mode==='standard'||mode==='rush'||mode==='single') {
+    const minGap=mode==='rush'?62:92;
+    const existing=[...document.querySelectorAll('.target')].map(t=>({
+      x: parseFloat(t.dataset.targetX)-aimX,
+      y: parseFloat(t.dataset.targetY)-aimY
+    }));
+    for(let i=0;i<18&&existing.length;i++) {
+      const candidateX=zone.left+margin+Math.random()*Math.max(1,(zone.right-zone.left-margin*2));
+      const candidateY=zone.top+margin+Math.random()*Math.max(1,(zone.bottom-zone.top-margin*2));
+      const tooClose=existing.some(p=>Math.hypot(candidateX-p.x,candidateY-p.y)<minGap);
+      if(!tooClose){offsetX=candidateX;offsetY=candidateY;break;}
+    }
+  }
+  el.className='target appear';
+  el.dataset.alive='1'; el.dataset.born=performance.now();
+  el.dataset.targetX=(aimX+offsetX).toFixed(2);
+  el.dataset.targetY=(aimY+offsetY).toFixed(2);
+  el.dataset.scale=scale.toFixed(3);
+  el.innerHTML='<div class="aim-orb"></div>';
+  game.appendChild(el); renderWorld(); totalTargets++; spawnTimeout=null;
+}
+
+function hitTarget(el,dist,radius,mx,my,headshot=false) {
+  if(el.dataset.alive!=='1') return; el.dataset.alive='0';
+  const now=performance.now();
+  const born=parseFloat(el.dataset.born);
+  const hitMs=lastHitTime ? now-lastHitTime : null;
+  lastHitTime=now;
+  if(hitMs!==null) reactionTimes.push(hitMs);
+  hits++; targetsHit++; combo++;
+  if(combo>maxCombo) maxCombo=combo;
+  const acc=1-(dist/radius), cfg=MODE_CONFIG[mode], base=cfg.scorePerHit||100;
+  const pts=Math.round(base*(0.65+acc*(headshot?3.4:1.5))*(headshot?1.35:1));
+  if(headshot||acc>0.85){score+=Math.round(pts*1.25);playSound('perfect');}
+  else{score+=pts;playSound('hit');}
+  if(combo>=3){score+=combo*10;if(combo%3===0){showCombo(combo);playSound('combo');}}
+  hitRing(mx,my); el.classList.add('hit');
+  const rm=document.getElementById('reactionMs');
+  rm.textContent=hitMs===null?'Opener':Math.round(hitMs)+'ms'; rm.classList.remove('pop'); void rm.offsetWidth; rm.classList.add('pop');
+  reactionTimeDisplay.style.display='block';
+  setTimeout(()=>el.remove(),200); updateHUD();
+  const liveCount=liveTargetCount();
+  if(liveCount<cfg.maxTargets) setTimeout(fillTargets,55);
+}
+
+function sparks(x,y){for(let i=0;i<8;i++){const s=document.createElement('div');s.className='spark';s.style.left=x+'px';s.style.top=y+'px';const a=Math.PI*2/8*i+Math.random()*0.5,d=30+Math.random()*40;game.appendChild(s);s.animate([{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px)`,opacity:0}],{duration:300+Math.random()*200,easing:'ease-out'});setTimeout(()=>s.remove(),500);}}
+function hitRing(x,y){const e=document.createElement('div');e.className='hit-effect';e.style.left=(x-10)+'px';e.style.top=(y-10)+'px';game.appendChild(e);setTimeout(()=>e.remove(),400);}
+function showCombo(n){const e=document.createElement('div');e.className='combo-text';e.textContent=n+' COMBO!';game.appendChild(e);setTimeout(()=>e.remove(),900);}
+function showCenterMsg(t,s){centerMsg.style.display='block';msgBig.textContent=t;msgSub.textContent=s||'';}
+
+function updateHUD() {
+  if(mode==='reflex') return;
+  hitDisplay.textContent=hits; scoreDisplay.textContent=score; comboDisplay.textContent=combo;
+  if(reactionTimes.length>0){
+    bestDisplay.textContent=Math.min(...reactionTimes).toFixed(0)+'ms';
+    avgDisplay.textContent=(reactionTimes.reduce((a,b)=>a+b,0)/reactionTimes.length).toFixed(0)+'ms';
+  }
+  progressFill.style.width=Math.max(0,(timeLeft/gameDuration)*100)+'%';
+}
+function cleanupTargets(){document.querySelectorAll('.target,.hit-effect,.spark,.combo-text').forEach(e=>e.remove());}
+
+function endGame() {
+  running=false; clearInterval(timerInterval); clearTimeout(spawnTimeout);
+  game.removeEventListener('click',onGameClick); game.classList.remove('playing');
+  if(document.pointerLockElement===game) document.exitPointerLock();
+  cleanupTargets(); playSound('end');
+  const avg=reactionTimes.length>0?Math.round(reactionTimes.reduce((a,b)=>a+b,0)/reactionTimes.length):null;
+  const best=reactionTimes.length>0?Math.round(Math.min(...reactionTimes)):null;
+  const acc=hits+misses>0?Math.round(hits/(hits+misses)*100):0;
+  document.getElementById('statsGrid').innerHTML=`
+    <div class="stat-card"><div class="stat-val">${score}</div><div class="stat-lbl">Score</div></div>
+    <div class="stat-card"><div class="stat-val">${hits}</div><div class="stat-lbl">Hits</div></div>
+    <div class="stat-card"><div class="stat-val">${acc}%</div><div class="stat-lbl">Accuracy</div></div>
+    <div class="stat-card"><div class="stat-val">${avg===null?'-':avg+'ms'}</div><div class="stat-lbl">Avg Split</div></div>
+    <div class="stat-card"><div class="stat-val">${best===null?'-':best+'ms'}</div><div class="stat-lbl">Best Split</div></div>
+    <div class="stat-card"><div class="stat-val">${maxCombo}</div><div class="stat-lbl">Max Combo</div></div>`;
+  recordHistory({
+    mode,
+    modeLabel: MODE_LABELS[mode]||mode,
+    score,
+    hits,
+    acc,
+    avg,
+    best,
+    combo: maxCombo
+  });
+  document.getElementById('resultTitle').textContent=(MODE_LABELS[mode]||mode)+' Complete';
+  resultOverlay.classList.remove('hidden');
+}
+
+function backToMenu() {
+  running=false; clearInterval(timerInterval); clearTimeout(spawnTimeout);
+  game.removeEventListener('click',onGameClick); cleanupTargets();
+  if(document.pointerLockElement===game) document.exitPointerLock();
+  reflexPad.style.display='none'; reflexResult.style.display='none';
+  resultOverlay.classList.add('hidden'); startOverlay.classList.remove('hidden');
+  centerMsg.style.display='none'; reactionTimeDisplay.style.display='none';
+  crosshair.style.display='none'; game.classList.remove('playing');
+  hudStandard.style.display='flex'; hudReflex.style.display='none';
+  renderHistory();
+}
+
+document.addEventListener('keydown',e=>{
+  if((e.key==='r'||e.key==='R')&&running&&mode!=='reflex') endGame();
+  if(e.key===' '&&running){e.preventDefault();paused=!paused;if(paused)showCenterMsg('Paused','Press Space to resume');else centerMsg.style.display='none';}
+});
+
+window.addEventListener('resize',()=>{applySens();renderWorld();});
+
+// kickoff
+centerMsg.style.display='none'; crosshair.style.display='none'; reactionTimeDisplay.style.display='none'; renderHistory();
+</script>
+</body>
+</html>
